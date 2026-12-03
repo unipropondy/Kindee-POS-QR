@@ -2461,10 +2461,14 @@ class UniversalPrinter {
     }
   }
 
+  private static _isProcessingPrintQueue = false;
+
   static async processPendingPrintJobs(): Promise<void> {
     // Web clients must never pull and process the print job queue.
     // The print queue is meant for native apps or a desktop print bridge daemon.
     if ((Platform.OS as string) === "web") return;
+    if (this._isProcessingPrintQueue) return;
+    this._isProcessingPrintQueue = true;
 
     try {
       const { useAuthStore } = require("../stores/authStore");
@@ -2573,14 +2577,15 @@ class UniversalPrinter {
             const errorMsg = printErr.message || "Hardware print error";
             console.log(`[PrintQueue] Printer connection failed: ${errorMsg}. JobId=${JobId}`);
             console.error(`âŒ [UniversalPrinter] Failed to print job ${JobId}:`, printErr);
-            // If it's a network timeout/connection error, release the job back to queue so other local devices can print it
-            const isTimeoutOrNetworkError = 
-              errorMsg.toLowerCase().includes("timeout") || 
-              errorMsg.toLowerCase().includes("connect") || 
-              errorMsg.toLowerCase().includes("unreachable") ||
-              errorMsg.toLowerCase().includes("host");
+            // Do not /release on timeout — the printer may have already received the payload before the socket timed out.
+            // Use /failed so PrintJobQueue's Attempts < 3 cap prevents infinite duplicate reprints.
+            const isConnectErrorOnly =
+              !errorMsg.toLowerCase().includes("timeout") &&
+              (errorMsg.toLowerCase().includes("econnrefused") ||
+               errorMsg.toLowerCase().includes("unreachable") ||
+               errorMsg.toLowerCase().includes("host"));
 
-            const endpoint = isTimeoutOrNetworkError
+            const endpoint = isConnectErrorOnly
               ? `${API_URL}/api/print-jobs/${JobId}/release`
               : `${API_URL}/api/print-jobs/${JobId}/failed`;
 
@@ -2599,6 +2604,8 @@ class UniversalPrinter {
 
     } catch (err: any) {
       console.error("[UniversalPrinter] processPendingPrintJobs error:", err.message);
+    } finally {
+      this._isProcessingPrintQueue = false;
     }
   }
 

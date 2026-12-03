@@ -1150,11 +1150,10 @@ router.post("/save-cart", async (req, res) => {
           SET Status = CASE 
                          WHEN @skipSync = 1 AND Status IN (2, 3) THEN Status 
                          WHEN @oid IS NOT NULL THEN 1 
-                         ELSE 0 
+                         ELSE Status 
                        END, 
-              CurrentOrderId = @oid,
+              CurrentOrderId = COALESCE(@oid, CurrentOrderId),
               StartTime = CASE WHEN @oid IS NOT NULL AND (StartTime IS NULL OR StartTime < '2000-01-01') THEN GETDATE() 
-                               WHEN @oid IS NULL THEN NULL 
                                ELSE StartTime END
           WHERE TableNumber = @tid OR (TRY_CAST(@tid AS UNIQUEIDENTIFIER) IS NOT NULL AND TableId = TRY_CAST(@tid AS UNIQUEIDENTIFIER))
         `);
@@ -1227,7 +1226,7 @@ function generateItemsSignature(items) {
 setInterval(() => {
   const now = Date.now();
   for (const [key, val] of recentSendCache.entries()) {
-    if (now - val.timestamp > 10000) {
+    if (now - val.timestamp > 60000) {
       recentSendCache.delete(key);
     }
   }
@@ -1243,10 +1242,10 @@ router.post("/send", async (req, res) => {
     tableKey = String(cleanId).toLowerCase().trim();
     const signature = generateItemsSignature(items);
 
-    // 🛡️ DEDUP CHECK 1: If exact same items were sent for this table within 5 seconds, block duplicate execution
+    // 🛡️ DEDUP CHECK 1: If exact same items were sent for this table within 30 seconds, block duplicate execution
     const now = Date.now();
     const recent = recentSendCache.get(tableKey);
-    if (recent && (now - recent.timestamp < 5000) && signature && recent.signature === signature) {
+    if (recent && (now - recent.timestamp < 30000) && signature && recent.signature === signature) {
       console.warn(`🛡️ [Send Guard] Blocked duplicate /send request for table "${cleanId}" (${now - recent.timestamp}ms ago). Returning OrderId: ${recent.orderId}`);
       return res.json({ success: true, orderId: recent.orderId, duplicateBlocked: true });
     }
@@ -1384,6 +1383,7 @@ router.post("/send", async (req, res) => {
       // 2.8 🛡️ ADDITIONAL ORDER PROTECTION: If existing active items exist in DB for this order,
       // fetch them and merge with sentItems so syncToProfessionalTables retains ALL order items!
       let itemsToSync = [...sentItems];
+      const alreadySentLineItemIds = new Set();
       try {
         const existingDbOrderItems = await transaction
           .request()
@@ -1416,6 +1416,11 @@ router.post("/send", async (req, res) => {
 
         const existingRows = existingDbOrderItems.recordset || [];
         if (existingRows.length > 0) {
+          existingRows.forEach((r) => {
+            if (r.status !== 'NEW' && r.status !== 'HOLD' && r.lineItemId) {
+              alreadySentLineItemIds.add(String(r.lineItemId).toLowerCase());
+            }
+          });
           const sentLineItemIds = new Set(sentItems.map((i) => i.lineItemId).filter(Boolean));
           existingRows.forEach((row) => {
             if (!sentLineItemIds.has(row.lineItemId)) {
@@ -1484,23 +1489,33 @@ router.post("/send", async (req, res) => {
       await transaction.commit();
 
       if (isQROrder) {
-        try {
-          const { queueQRPrintJobs } = require("../utils/printHelper");
-          const tableQuery = await pool
-            .request()
-            .input("tid", sql.VarChar(50), cleanId)
-            .query("SELECT TableNumber FROM TableMaster WHERE TableNumber = @tid OR (TRY_CAST(@tid AS UNIQUEIDENTIFIER) IS NOT NULL AND TableId = TRY_CAST(@tid AS UNIQUEIDENTIFIER))");
-          const tableNo = tableQuery.recordset[0]?.TableNumber ? String(tableQuery.recordset[0].TableNumber).trim() : "";
+        const qrPrintableItems = sentItems.filter((item) => {
+          if (item.status === "VOIDED") return false;
+          const lid = item.lineItemId ? String(item.lineItemId).toLowerCase() : "";
+          return !lid || !alreadySentLineItemIds.has(lid);
+        });
 
-          await queueQRPrintJobs(pool, sql, {
-            orderId: finalOrderId,
-            tableNo,
-            sentItems,
-            isAdditional: isAdditionalOrder,
-          });
-          console.log(`[QR Print Queue] Queued KOT/KDS jobs for Order ${finalOrderId} Table ${tableNo}`);
-        } catch (queueErr) {
-          console.error("❌ Failed to queue QR KOT/KDS print jobs:", queueErr.message);
+        if (qrPrintableItems.length > 0) {
+          try {
+            const { queueQRPrintJobs } = require("../utils/printHelper");
+            const tableQuery = await pool
+              .request()
+              .input("tid", sql.VarChar(50), cleanId)
+              .query("SELECT TableNumber FROM TableMaster WHERE TableNumber = @tid OR (TRY_CAST(@tid AS UNIQUEIDENTIFIER) IS NOT NULL AND TableId = TRY_CAST(@tid AS UNIQUEIDENTIFIER))");
+            const tableNo = tableQuery.recordset[0]?.TableNumber ? String(tableQuery.recordset[0].TableNumber).trim() : "";
+
+            await queueQRPrintJobs(pool, sql, {
+              orderId: finalOrderId,
+              tableNo,
+              sentItems: qrPrintableItems,
+              isAdditional: isAdditionalOrder,
+            });
+            console.log(`[QR Print Queue] Queued KOT/KDS jobs for Order ${finalOrderId} Table ${tableNo} (${qrPrintableItems.length} new item(s))`);
+          } catch (queueErr) {
+            console.error("❌ Failed to queue QR KOT/KDS print jobs:", queueErr.message);
+          }
+        } else {
+          console.log(`[QR Print Queue] Skipped duplicate print for Order ${finalOrderId} — all items were already SENT in DB.`);
         }
       }
 

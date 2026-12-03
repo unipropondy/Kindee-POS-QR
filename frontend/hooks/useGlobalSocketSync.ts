@@ -269,9 +269,10 @@ export function useGlobalSocketSync() {
         const cleanCurrent = String(currentOrder.tableId).replace(/^\{|\}$/g, "").trim().toLowerCase();
         if (cleanTarget === cleanCurrent) {
           if (__DEV__) {
-            console.log(`[Socket-Global] Active table cart updated on server. Forcing immediate fetch...`);
+            console.log(`[Socket-Global] Active table cart updated on server. Scheduling guarded fetch...`);
           }
-          fetchCartFromDB(currentOrder.tableId, true);
+          // Respect the Latency Shield so active local edits are never overwritten by a stale DB snapshot
+          throttledFetch(currentOrder.tableId, 150);
         }
       }
     };

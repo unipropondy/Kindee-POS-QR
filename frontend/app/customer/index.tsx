@@ -411,8 +411,10 @@ export default function CustomerWelcomeScreen() {
       section: scannedTable.section,
     });
     const contextId = `DINE_IN_${scannedTable.section}_${scannedTable.tableNo}`;
+    // Clear any stale local draft items from a previous visit before hydrating from DB
+    useCartStore.getState().clearTableSession(scannedTable.tableId);
     useCartStore.getState().setCurrentContext(contextId);
-    useCartStore.getState().fetchCartFromDB(scannedTable.tableId);
+    useCartStore.getState().fetchCartFromDB(scannedTable.tableId, true);
     router.replace("/customer/menu" as any);
   };
 

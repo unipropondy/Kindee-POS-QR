@@ -490,6 +490,8 @@ router.put("/status", async (req, res) => {
       SET Status = @status,
           ModifiedBy = @ModifiedBy,
           entry_status = CASE WHEN @status = 0 OR @status = 5 THEN NULL ELSE entry_status END,
+          PAYMENT_STATUS = CASE WHEN @status = 0 THEN NULL ELSE PAYMENT_STATUS END,
+          CurrentOrderId = CASE WHEN @status = 0 THEN NULL ELSE CurrentOrderId END,
           StartTime = CASE 
             WHEN (@status = 1 OR @status = 2 OR @status = 3) AND (StartTime IS NULL OR StartTime < '2000-01-01') THEN GETDATE() 
             WHEN @status = 0 OR @status = 5 THEN NULL 
@@ -533,11 +535,22 @@ router.put("/status", async (req, res) => {
     
     const row = updateResult.recordset[0];
 
-    // ✅ Clear CartItems if status is 0 (Available) or 5 (Locked)
+    // ✅ Clear CartItems and close any open RestaurantOrderCur if status is 0 (Available) or 5 (Locked)
     if (Number(status) === 0 || Number(status) === 5) {
       await pool.request()
         .input("tableId", sql.VarChar(50), cleanTableId)
         .query("DELETE FROM [dbo].[CartItems] WHERE [CartId] = @tableId");
+    }
+    if (Number(status) === 0 && row?.TableNumber) {
+      await pool.request()
+        .input("tableNo", sql.VarChar(50), String(row.TableNumber).trim())
+        .input("tableId", sql.VarChar(50), cleanTableId)
+        .query(`
+          UPDATE RestaurantOrderCur
+          SET isOrderClosed = 1, ModifiedOn = GETDATE()
+          WHERE (RTRIM(LTRIM(Tableno)) = RTRIM(LTRIM(@tableNo)) OR RTRIM(LTRIM(Tableno)) = RTRIM(LTRIM(@tableId)))
+            AND (isOrderClosed = 0 OR isOrderClosed IS NULL)
+        `);
     }
     const currentTotal = row?.TotalAmount || 0;
     const currentStartTime = row?.StartTime || null;

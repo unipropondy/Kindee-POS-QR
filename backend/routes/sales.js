@@ -2997,10 +2997,21 @@ router.post("/save", async (req, res) => {
             console.error("⚠️ [SAVE SALE] Merged tables cleanup failed:", childErr.message);
           }
 
-          // 🚀 GLOBAL KDS SYNC: Mark order as closed in professional tables
+          // 🚀 GLOBAL KDS SYNC: Mark order (and any orphaned open orders on this table) as closed
+          const isRealDineInTable = targetTableNo && String(targetTableNo).toUpperCase() !== "TAKEAWAY";
           await transaction.request()
             .input("orderNo", sql.NVarChar(50), displayOrderId)
-            .query("UPDATE RestaurantOrderCur SET isOrderClosed = 1, ModifiedOn = GETDATE() WHERE OrderNumber = @orderNo");
+            .input("tableNo", sql.NVarChar(50), isRealDineInTable ? String(targetTableNo).trim() : "__NONE__")
+            .query(`
+              UPDATE RestaurantOrderCur
+              SET isOrderClosed = 1, ModifiedOn = GETDATE()
+              WHERE OrderNumber = @orderNo
+                 OR (
+                   @tableNo <> '__NONE__'
+                   AND RTRIM(LTRIM(Tableno)) = RTRIM(LTRIM(@tableNo))
+                   AND (isOrderClosed = 0 OR isOrderClosed IS NULL)
+                 )
+            `);
         }
       }
 

@@ -1478,9 +1478,12 @@ export const useCartStore = create<CartState>()(
             // 🚀 SAFETY MERGE: Never let the server clear local "NEW" or recently "SENT" items
             // Also, strictly filter out items that are currently in the Deletion Shield.
             const currentLocalCart = state.carts[resolvedContextId] || [];
+            const timeSinceLastEditGlobal = now - (state.lastLocalUpdate[resolvedContextId] || 0);
+            const isRecentlyEditedGlobal = timeSinceLastEditGlobal < 5000;
             const localPendingItems = currentLocalCart.filter(item => {
                const isPending = item.status === "NEW" || !item.status;
-               return isPending;
+               const isRecentlySent = item.status === "SENT" && isRecentlyEditedGlobal;
+               return isPending || isRecentlySent;
             });
             
             const { deletedItemsShield } = state;
