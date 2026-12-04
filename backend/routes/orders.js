@@ -412,19 +412,29 @@ async function syncToProfessionalTables(
   let finalUserId = userId;
   if (!finalUserId || finalUserId.length < 10) finalUserId = DEFAULT_GUID;
 
+  const safeCustomerName = customerName && String(customerName).trim()
+    ? String(customerName).trim().substring(0, 9)
+    : null;
+  const safeTableCustomerName = tableCustomerName && String(tableCustomerName).trim()
+    ? String(tableCustomerName).trim().substring(0, 9)
+    : null;
+  const safeMobileNo = mobileNo && String(mobileNo).trim()
+    ? String(mobileNo).trim().substring(0, 50)
+    : null;
+
   if (header) {
     orderGuid = header.OrderId;
     await transaction
       .request()
       .input("orderId", sql.UniqueIdentifier, orderGuid)
-      .input("orderNo", sql.NVarChar(50), cleanOrderNo)
+      .input("orderNo", sql.NVarChar(20), cleanOrderNo.substring(0, 20))
       .input("priority", sql.Int, priorityCode)
       .input("isTakeaway", sql.Bit, isTakeaway ? 1 : 0)
       .input("discAmt", sql.Decimal(18, 2), discountAmount || 0)
-      .input("discRemarks", sql.NVarChar(250), discountRemarks || null)
-      .input("entryStatus", sql.NVarChar(10), isQROrder ? "q" : null)
-      .input("mobileNo", sql.NVarChar(50), mobileNo || null)
-      .input("customerName", sql.NVarChar(150), customerName || null)
+      .input("discRemarks", sql.NVarChar(1000), discountRemarks ? String(discountRemarks).substring(0, 1000) : null)
+      .input("entryStatus", sql.NVarChar(5), isQROrder ? "q" : null)
+      .input("mobileNo", sql.NVarChar(50), safeMobileNo)
+      .input("customerName", sql.NVarChar(9), safeCustomerName)
       .query(`
         UPDATE RestaurantOrderCur 
         SET PriorityCode = ISNULL(PriorityCode, @priority),
@@ -455,20 +465,20 @@ async function syncToProfessionalTables(
     await transaction
       .request()
       .input("orderId", sql.UniqueIdentifier, orderGuid)
-      .input("orderNo", sql.NVarChar(50), cleanOrderNo)
-      .input("tableNo", sql.VarChar(20), actualTableNo)
+      .input("orderNo", sql.NVarChar(20), cleanOrderNo.substring(0, 20))
+      .input("tableNo", sql.VarChar(10), String(actualTableNo).substring(0, 10))
       .input("userId", sql.UniqueIdentifier, finalUserId)
       .input("bizId", sql.UniqueIdentifier, bizId)
       .input("priority", sql.Int, priorityCode)
       .input("isTakeaway", sql.Bit, isTakeaway ? 1 : 0)
       .input("pax", sql.Int, tablePax)
-      .input("customerName", sql.NVarChar(150), customerName || tableCustomerName)
+      .input("customerName", sql.NVarChar(9), safeCustomerName || safeTableCustomerName)
       .input("takeawayCharge", sql.Decimal(18, 2), initialTakeawayCharge)
       .input("startDate", sql.Date, startDate)
       .input("discAmt", sql.Decimal(18, 2), discountAmount || 0)
-      .input("discRemarks", sql.NVarChar(250), discountRemarks || null)
-      .input("entryStatus", sql.NVarChar(10), isQROrder ? "q" : null)
-      .input("mobileNo", sql.NVarChar(50), mobileNo || null)
+      .input("discRemarks", sql.NVarChar(1000), discountRemarks ? String(discountRemarks).substring(0, 1000) : null)
+      .input("entryStatus", sql.NVarChar(5), isQROrder ? "q" : null)
+      .input("mobileNo", sql.NVarChar(50), safeMobileNo)
       .query(
         "INSERT INTO RestaurantOrderCur (OrderId, OrderNumber, OrderDateTime, Tableno, StatusCode, CreatedBy, CreatedOn, isOrderClosed, BusinessUnitId, PriorityCode, IsTakeAway, Pax, CustomerName, TakeawayCharge, start_date, DiscountAmount, DiscountRemarks, entry_status, MobileNo) VALUES (@orderId, @orderNo, GETDATE(), @tableNo, 1, @userId, GETDATE(), 0, @bizId, @priority, @isTakeaway, @pax, @customerName, @takeawayCharge, @startDate, @discAmt, @discRemarks, @entryStatus, @mobileNo)",
       );
@@ -560,7 +570,7 @@ async function syncToProfessionalTables(
       const itemStatus = item.status || item.Status;
       const currentStatusCode = statusCodes[itemStatus] || 2;
       console.log(`[syncToProfessionalTables] Item: ${item.name || 'Dish'} | Incoming Status: ${itemStatus} | Computed StatusCode: ${currentStatusCode}`);
-      const dishName = (item.name || item.ProductName || "Dish").substring(0, 200);
+      const dishName = (item.name || item.ProductName || "Dish").substring(0, 150);
       const songName = (item.songName || item.SongName || "").substring(0, 200);
       const unitPrice = item.price || item.Cost || 0;
       const basePrice = item.basePrice !== undefined ? item.basePrice : unitPrice;
@@ -619,7 +629,7 @@ async function syncToProfessionalTables(
       itemRequest.input(p_status, sql.Int, currentStatusCode);
       itemRequest.input(p_name, sql.NVarChar(200), dishName);
       itemRequest.input(p_song, sql.NVarChar(200), songName);
-      itemRequest.input(p_note, sql.NVarChar(sql.MAX), noteInfo.value);
+      itemRequest.input(p_note, sql.NVarChar(300), (noteInfo.value || "").substring(0, 300));
       itemRequest.input(p_mods, sql.NVarChar(sql.MAX), modsJSON);
       itemRequest.input(p_tw, sql.Bit, takeawayInfo.value ? 1 : 0);
       itemRequest.input(p_combo, sql.NVarChar(sql.MAX), comboDetailsJSON);
