@@ -493,8 +493,13 @@ export default function CustomerCartScreen() {
         setShowSuccessModal(true);
       } else {
         const errText = await sendResponse.text();
-        console.error("Kitchen Send Error:", errText);
-        showAlert("Order Failed", "Failed to send items to the kitchen. Please contact staff.");
+        console.error("Kitchen Send Error:", sendResponse.status, errText);
+        let detail = errText;
+        try {
+          const parsed = JSON.parse(errText);
+          detail = parsed.error || parsed.message || errText;
+        } catch {}
+        showAlert("Order Failed", `Failed to send items to the kitchen (${sendResponse.status}): ${detail || "Please contact staff."}`);
         setIsAnimating(false);
         setSubmitting(false);
         isSendingRef.current = false;
