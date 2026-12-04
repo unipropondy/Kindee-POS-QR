@@ -1245,6 +1245,12 @@ export const useCartStore = create<CartState>()(
         const tableId = orderContext?.tableId;
         if (!tableId) return;
 
+        // 🛡️ QR SAFETY: QR customers keep unsubmitted ("NEW") items locally until they click "Place Order" (/send).
+        // Syncing unsubmitted QR browsing items via /save-cart creates StatusCode=1 DB rows that can appear on POS bills.
+        if (!useAuthStore.getState().user) {
+          return;
+        }
+
         const { _syncTimeout, _syncAbortControllers } = get();
 
         // 🚀 ATOMIC DEBOUNCE: Clear existing timeout

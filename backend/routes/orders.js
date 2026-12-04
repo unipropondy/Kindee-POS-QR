@@ -906,8 +906,11 @@ async function syncTableStatus(req, tableId) {
             END), 0) 
         END
     FROM RestaurantOrderDetailCur d
+    JOIN RestaurantOrderCur h ON d.OrderId = h.OrderId
     LEFT JOIN DishMaster dish ON d.DishId = dish.DishId
-    WHERE d.OrderId = @ActualOrderId AND d.StatusCode <> 0;
+    WHERE d.OrderId = @ActualOrderId
+      AND d.StatusCode <> 0
+      AND (d.StatusCode >= 2 OR ISNULL(h.entry_status, '') <> 'q');
 
     SELECT TOP 1 @discountAmount = ISNULL(DiscountAmount, 0) FROM RestaurantOrderCur WHERE OrderId = @ActualOrderId;
 
@@ -1729,6 +1732,7 @@ router.get("/cart/:tableId", async (req, res) => {
         WHERE 
           (h.isOrderClosed = 0 OR h.isOrderClosed IS NULL)
           AND d.StatusCode <> 0
+          AND (d.StatusCode >= 2 OR ISNULL(h.entry_status, '') <> 'q')
           AND ISNULL(d.isSettlement, 0) = 0
           AND (
             RTRIM(LTRIM(h.Tableno)) = RTRIM(LTRIM(@tableNo))
