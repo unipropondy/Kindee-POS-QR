@@ -377,17 +377,25 @@ export default function CustomerCartScreen() {
     }
   };
 
+  const showAlert = (title: string, message: string) => {
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      window.alert(`${title}\n\n${message}`);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
+
   const handlePlaceOrder = async () => {
     if (isSendingRef.current || submitting || isAnimating) return;
     isSendingRef.current = true;
 
     if (currentCart.length === 0) {
-      Alert.alert("Cart Empty", "Please add items to your cart first.");
+      showAlert("Cart Empty", "Please add items to your cart first.");
       isSendingRef.current = false;
       return;
     }
     if (!orderContext?.tableId) {
-      Alert.alert("Error", "Table session not found. Please restart.");
+      showAlert("Session Expired", "Table session not found. Please scan the table QR code again.");
       isSendingRef.current = false;
       return;
     }
@@ -486,14 +494,14 @@ export default function CustomerCartScreen() {
       } else {
         const errText = await sendResponse.text();
         console.error("Kitchen Send Error:", errText);
-        Alert.alert("Order Failed", "Failed to send items to the kitchen. Please contact staff.");
+        showAlert("Order Failed", "Failed to send items to the kitchen. Please contact staff.");
         setIsAnimating(false);
         setSubmitting(false);
         isSendingRef.current = false;
       }
     } catch (err) {
       console.error("Error placing order:", err);
-      Alert.alert("Network Error", "Failed to contact order server. Please try again.");
+      showAlert("Network Error", "Failed to contact order server. Please try again.");
       setIsAnimating(false);
       setSubmitting(false);
       isSendingRef.current = false;
